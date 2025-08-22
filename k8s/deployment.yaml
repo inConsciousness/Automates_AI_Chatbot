@@ -1,0 +1,262 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whatsapp-chatbot
+  namespace: whatsapp-chatbot
+  labels:
+    app: whatsapp-chatbot
+    version: v1.0.0
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: whatsapp-chatbot
+  template:
+    metadata:
+      labels:
+        app: whatsapp-chatbot
+        version: v1.0.0
+    spec:
+      containers:
+      - name: whatsapp-chatbot-api
+        image: whatsapp-chatbot:latest
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: DB_HOST
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: db-host
+        - name: DB_PORT
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: db-port
+        - name: DB_NAME
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: db-name
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: db-user
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: db-password
+        - name: OPENAI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: openai-api-key
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: aws-access-key-id
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: aws-secret-access-key
+        - name: AWS_REGION
+          value: "us-east-1"
+        - name: S3_BUCKET
+          value: "whatsapp-chatbot-data"
+        - name: WHATSAPP_API_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: whatsapp-api-token
+        - name: WHATSAPP_PHONE_NUMBER_ID
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: whatsapp-phone-number-id
+        - name: WHATSAPP_VERIFY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: whatsapp-verify-token
+        - name: HUGGINGFACE_API_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: whatsapp-chatbot-secrets
+              key: huggingface-api-token
+        - name: MODEL_NAME
+          value: "gpt2"
+        - name: MODEL_PATH
+          value: "/app/models"
+        - name: LOG_LEVEL
+          value: "INFO"
+        - name: ENVIRONMENT
+          value: "production"
+        - name: API_PORT
+          value: "8080"
+        - name: DEBUG
+          value: "False"
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        volumeMounts:
+        - name: models-volume
+          mountPath: /app/models
+        - name: logs-volume
+          mountPath: /app/logs
+      volumes:
+      - name: models-volume
+        persistentVolumeClaim:
+          claimName: whatsapp-chatbot-models-pvc
+      - name: logs-volume
+        persistentVolumeClaim:
+          claimName: whatsapp-chatbot-logs-pvc
+      imagePullSecrets:
+      - name: docker-registry-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: whatsapp-chatbot-service
+  namespace: whatsapp-chatbot
+  labels:
+    app: whatsapp-chatbot
+spec:
+  type: LoadBalancer
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: whatsapp-chatbot
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: whatsapp-chatbot-models-pvc
+  namespace: whatsapp-chatbot
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: standard
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: whatsapp-chatbot-logs-pvc
+  namespace: whatsapp-chatbot
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: standard
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: whatsapp-chatbot-config
+  namespace: whatsapp-chatbot
+data:
+  mlflow-tracking-uri: "http://mlflow-service:5000"
+  prometheus-endpoint: "http://prometheus-service:9090"
+  grafana-url: "http://grafana-service:3000"
+  sagemaker-endpoint-name: "whatsapp-chatbot-endpoint"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: whatsapp-chatbot-secrets
+  namespace: whatsapp-chatbot
+type: Opaque
+data:
+  # Base64 encoded values - replace with actual values
+  db-host: bG9jYWxob3N0
+  db-port: NTQzMg==
+  db-name: d2hhdHNhcHBfY2hhdGJvdF9kYg==
+  db-user: Y2hhdGJvdF91c2Vy
+  db-password: c2VjdXJlX3Bhc3N3b3Jk
+  openai-api-key: c2steW91ci1vcGVuYWktYXBpLWtleS1oZXJl
+  aws-access-key-id: QUtJQS15b3VyLWF3cy1hY2Nlc3Mta2V5
+  aws-secret-access-key: eW91ci1hd3Mtc2VjcmV0LWFjY2Vzcy1rZXk=
+  whatsapp-api-token: eW91ci13aGF0c2FwcC1hcGktdG9rZW4=
+  whatsapp-phone-number-id: eW91ci1waG9uZS1udW1iZXItaWQ=
+  whatsapp-verify-token: eW91ci12ZXJpZnktdG9rZW4=
+  huggingface-api-token: aGYteW91ci1odWdnaW5nZmFjZS10b2tlbg==
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: whatsapp-chatbot-hpa
+  namespace: whatsapp-chatbot
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: whatsapp-chatbot
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: whatsapp-chatbot-ingress
+  namespace: whatsapp-chatbot
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  tls:
+  - hosts:
+    - api.whatsapp-chatbot.com
+    secretName: whatsapp-chatbot-tls
+  rules:
+  - host: api.whatsapp-chatbot.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: whatsapp-chatbot-service
+            port:
+              number: 80
